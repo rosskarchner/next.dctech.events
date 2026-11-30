@@ -230,7 +230,17 @@ def _choose(candidates, recent):
 
 
 def _load_event(table, guid):
-    return table.get_item(Key={"PK": f"EVENT#{guid}", "SK": "META"}).get("Item")
+    """The EVENT# item, with `guid` filled in from its key.
+
+    Items carry their guid only in PK, and event_slug() falls back to
+    hashing date/time/title/url when `guid` is missing. That hash matches
+    the real guid for iCal events but not for submitted/manual ones (short
+    random ids), so without this the posted link 404s.
+    """
+    item = table.get_item(Key={"PK": f"EVENT#{guid}", "SK": "META"}).get("Item")
+    if item and not item.get("guid"):
+        item["guid"] = guid
+    return item
 
 
 def _resolve(table, queue_pk, status):

@@ -533,3 +533,28 @@ def test_a_postponed_event_is_held_again_when_it_comes_due(monkeypatch):
     monkeypatch.setattr(app, "_now", lambda: _at(2026, 11, 1, 9, 0))
     assert app._process_one(table)["status"] == "held"
     assert table.items[("SOCIALQUEUE#far", "META")]["GSI1SK"] == "2026-12-16T05:00:00Z"
+
+
+def test_posted_link_uses_the_guid_from_the_key_not_a_recomputed_hash(monkeypatch):
+    # Submitted events have short random guids that live only in PK. The
+    # slug used to fall back to hashing date/time/title/url, so the link
+    # pointed at a page the site never built.
+    monkeypatch.setattr(app, "_is_past", lambda event, now=None: False)
+    monkeypatch.setattr(app, "_secret", lambda name: {})
+    posted = []
+    monkeypatch.setattr(app.networks, "mastodon_post",
+                         lambda secret, text, idempotency_key=None:
+                         posted.append(text) or {"id": "1", "url": "u"})
+    monkeypatch.setattr(app.networks, "bluesky_post",
+                         lambda secret, text, **kw:
+                         posted.append(text) or {"uri": "at://x", "cid": "c", "url": "u"})
+    event = _event()
+    del event["guid"]
+    table = _FakeTable({
+        ("SOCIALQUEUE#faa09634", "META"): _queued("faa09634"),
+        ("EVENT#faa09634", "META"): {"PK": "EVENT#faa09634", "SK": "META", **event},
+    })
+    app._process_one(table)
+    assert posted
+    for text in posted:
+        assert text.endswith("/events/2026-10-01-dc-python-monthly-meetup-faa09634/")
