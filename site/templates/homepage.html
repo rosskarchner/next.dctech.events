@@ -30,6 +30,19 @@
             {% endwith %}
         {% endif %}
 
+        {% if categories_with_counts %}
+        {# Crawlable links worded the way people search ("DC AI Events"),
+           which the sidebar's category names are not. #}
+        <nav class="topic-links" aria-labelledby="topic-links-heading">
+            <h2 id="topic-links-heading">Browse DC tech events by topic</h2>
+            <ul>
+                {% for category in categories_with_counts %}
+                <li><a href="{{ category.url }}">{{ category_copy(category.slug).phrase }}</a> <span class="count">{{ category.count }}</span></li>
+                {% endfor %}
+            </ul>
+        </nav>
+        {% endif %}
+
     </section>
 
 </div>

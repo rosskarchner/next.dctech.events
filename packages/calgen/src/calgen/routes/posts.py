@@ -15,7 +15,7 @@ from flask import Response, render_template
 
 from calgen.site_config import get_config
 from calgen.updates import get_all_posts, get_free_post, get_update_post, summarize
-from calgen.routes.common import local_tz, prepare_events_by_day
+from calgen.routes.common import get_categories, local_tz, prepare_events_by_day
 
 
 def register_routes(app):
@@ -50,6 +50,7 @@ def register_routes(app):
         return render_template('update_post.html',
                                post=post,
                                days=days,
+                               topics=_post_topics(post.get('events', [])),
                                summary=summarize(post),
                                base_url=cfg.get('base_url', ''),
                                # og_images (calgen og-images) keys this
@@ -147,3 +148,16 @@ def _generate_updates_rss(posts, site_name, base_url):
     output = io.BytesIO()
     tree.write(output, encoding='utf-8', xml_declaration=True)
     return Response(output.getvalue(), mimetype='application/rss+xml')
+
+
+def _post_topics(events):
+    """Categories the post's events fall in, most common first, so the post
+    links each topic page it touches. Unknown or retired slugs are skipped."""
+    categories = get_categories()
+    counts = {}
+    for event in events:
+        for slug in event.get('categories') or []:
+            if slug in categories:
+                counts[slug] = counts.get(slug, 0) + 1
+    ranked = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    return [{'slug': slug, 'count': count} for slug, count in ranked]

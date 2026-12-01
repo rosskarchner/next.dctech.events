@@ -1,0 +1,159 @@
+# Search-facing wording for each category page (see calgen/category_seo.py).
+#
+# Category names and descriptions live in DynamoDB and are written for the QC
+# and discovery tools that sort events into categories. This file holds the
+# words a *reader* searches with instead:
+#
+#   short_name  how people say the topic in a search ("AI", not "AI & Machine Learning")
+#   phrase      leads the page <title>, and is the link text everywhere the
+#               site links to the topic (homepage topic list, update posts)
+#   heading     the page's <h1>
+#   intro       one or two sentences under the heading; also ends the meta description
+#
+# All fields are optional. A slug missing here falls back to wording built
+# from the category name ("DC <name> Events"), so a new category works
+# before anyone edits this file.
+
+ai:
+  short_name: AI
+  phrase: DC AI Events
+  heading: AI & Machine Learning Events in DC
+  intro: AI and machine learning meetups, talks, hackathons and workshops in Washington, DC, Northern Virginia and suburban Maryland, from LLM builders' nights to data science groups.
+
+apple-technologies:
+  short_name: Apple developer
+  phrase: DC Apple Developer Events
+  heading: Apple, iOS and Swift Events in DC
+  intro: Meetups for people building on Apple platforms, including iOS, macOS and Swift, in the Washington, DC area.
+
+career-and-professional-development:
+  short_name: tech career
+  phrase: DC Tech Career Events
+  heading: Tech Career and Professional Development Events in DC
+  intro: Tech job fairs, mentorship sessions, career-change workshops and leadership events for technologists in the DC area.
+
+cloud:
+  short_name: cloud
+  phrase: DC Cloud and DevOps Events
+  heading: Cloud Computing and DevOps Events in DC
+  intro: AWS, Azure, Google Cloud, Kubernetes and DevOps meetups and conferences in Washington, DC, Northern Virginia and Maryland.
+
+conferences:
+  short_name: tech conference
+  phrase: DC Tech Conferences
+  heading: Tech Conferences in Washington, DC
+  intro: Multi-day technology conferences and summits in Washington, DC, Northern Virginia and suburban Maryland.
+
+coworking:
+  short_name: coworking
+  phrase: DC Tech Coworking Sessions
+  heading: Coworking Sessions for Technologists in DC
+  intro: Open coworking days and work-together sessions for developers, founders and other technologists around DC.
+
+crypto:
+  short_name: blockchain and crypto
+  phrase: DC Blockchain and Crypto Events
+  heading: Blockchain and Crypto Events in DC
+  intro: Blockchain, cryptocurrency and Web3 meetups and conferences in the Washington, DC area.
+
+cybersecurity:
+  short_name: cybersecurity
+  phrase: DC Cybersecurity Events
+  heading: Cybersecurity Events in DC
+  intro: Infosec meetups, security conferences, CTFs and privacy talks in Washington, DC, Northern Virginia and suburban Maryland.
+
+data:
+  short_name: data
+  phrase: DC Data Events
+  heading: Data and Analytics Events in DC
+  intro: Data engineering, analytics, visualization and data science meetups and workshops in the Washington, DC area.
+
+gaming:
+  short_name: game dev
+  phrase: DC Game Dev Events
+  heading: Game Development and Gaming Events in DC
+  intro: Game jams, game developer meetups and tech-minded gaming nights in the DC area.
+
+govtech:
+  short_name: govtech
+  phrase: DC GovTech Events
+  heading: Government Technology and Civic Tech Events in DC
+  intro: GovTech, civic tech and digital service events in Washington, DC, where public-sector technologists, contractors and civic hackers meet.
+
+hardware:
+  short_name: hardware and maker
+  phrase: DC Hardware and Maker Events
+  heading: Hardware, Electronics and Maker Events in DC
+  intro: Electronics, 3D printing, robotics and makerspace events for people who build physical things in the DC area.
+
+legal-tech:
+  short_name: legal tech
+  phrase: DC Legal Tech Events
+  heading: Legal Tech Events in DC
+  intro: Events at the intersection of law and technology in Washington, DC, from legal innovation meetups to tech policy talks.
+
+microsoft:
+  short_name: Microsoft and .NET
+  phrase: DC Microsoft and .NET Events
+  heading: Microsoft, .NET and Azure Events in DC
+  intro: .NET, Azure, Power Platform and Microsoft 365 user groups and events in the Washington, DC area.
+
+mobile:
+  short_name: mobile dev
+  phrase: DC Mobile Developer Events
+  heading: Mobile App Development Events in DC
+  intro: iOS, Android and cross-platform mobile development meetups in Washington, DC, Northern Virginia and Maryland.
+
+open-source-community:
+  short_name: open source
+  phrase: DC Open Source Events
+  heading: Open Source Events in DC
+  intro: Free and open source software meetups, contributor sprints and community events in the DC area.
+
+quantum:
+  short_name: quantum computing
+  phrase: DC Quantum Computing Events
+  heading: Quantum Computing Events in DC
+  intro: Quantum computing, quantum information science and post-quantum cryptography events in the Washington, DC area.
+
+social:
+  short_name: tech networking
+  phrase: DC Tech Networking Events
+  heading: Tech Happy Hours and Networking Events in DC
+  intro: Tech happy hours, mixers and networking nights for developers, founders and other technologists around Washington, DC.
+
+software-development:
+  short_name: software developer
+  phrase: DC Software Developer Events
+  heading: Software Development Events in DC
+  intro: Programming meetups, developer talks and coding groups in Washington, DC, Northern Virginia and suburban Maryland.
+
+startups:
+  short_name: startup
+  phrase: DC Startup Events
+  heading: Startup and Entrepreneur Events in DC
+  intro: Startup pitch nights, founder meetups and entrepreneurship events for the DC-area tech startup community.
+
+technology-and-media:
+  short_name: tech and media
+  phrase: DC Tech and Media Events
+  heading: Technology and Media Events in DC
+  intro: Events on tech journalism, digital media production and broadcasting technology in the Washington, DC area.
+
+training:
+  short_name: tech workshop
+  phrase: DC Tech Workshops and Training
+  heading: Tech Workshops and Training in DC
+  intro: Hands-on coding workshops, classes and technical training sessions in Washington, DC, Northern Virginia and Maryland.
+
+ux-design:
+  short_name: UX and design
+  phrase: DC UX and Design Events
+  heading: UX and Product Design Events in DC
+  intro: UX, interface design, research and product design meetups and workshops in the Washington, DC area.
+
+vendor-conferences:
+  short_name: vendor conference
+  phrase: DC Vendor Tech Conferences
+  heading: Vendor Tech Conferences and Product Events in DC
+  intro: Company-hosted technology conferences, product launches and vendor summits in the Washington, DC area.

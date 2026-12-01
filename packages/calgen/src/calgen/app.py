@@ -44,6 +44,7 @@ from calgen.routes import listings as _listings_routes
 from calgen.routes import sponsors as _sponsors_routes
 from calgen.routes import highlights as _highlights_routes
 from calgen import indexnow as _indexnow
+from calgen.category_seo import category_copy, load_category_seo
 
 
 def create_app(site_dir=None):
@@ -68,6 +69,12 @@ def create_app(site_dir=None):
     app.jinja_loader = FileSystemLoader(os.path.join(site_dir, 'templates'))
     app.region_plugin = load_region_plugin(site_dir)
     app.category_icon_slugs = _load_category_icon_slugs(static_dir)
+    # Search-facing wording per category; see calgen.category_seo.
+    app.category_seo = load_category_seo(site_dir)
+    # Lets any template word a link to a category the way people search for
+    # it ("DC AI Events"), e.g. the homepage's topic list.
+    app.jinja_env.globals['category_copy'] = lambda slug: category_copy(
+        slug, get_categories().get(slug) or {}, app.category_seo)
 
     # Listing pages' JSON-LD needs the same offset-qualified times as the
     # event page; see calgen.structured.iso_local.

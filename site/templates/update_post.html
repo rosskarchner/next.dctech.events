@@ -55,6 +55,12 @@
             <p><a class="update-week-link" href="{{ post.week_url }}">See this week on {{ site_name }} &rarr;</a></p>
         {% endif %}
 
+        {% if topics %}
+            <p class="update-topics">Topics in this update:
+                {% for topic in topics %}<a href="/categories/{{ topic.slug }}/">{{ category_copy(topic.slug).phrase }}</a> ({{ topic.count }}){% if not loop.last %} &middot; {% endif %}{% endfor %}
+            </p>
+        {% endif %}
+
         {% if days %}
             {% include "partials/events_by_day.html" %}
         {% endif %}

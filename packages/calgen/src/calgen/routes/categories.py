@@ -3,7 +3,9 @@ from datetime import date, timedelta
 import calendar
 import json
 
-from flask import Response, render_template
+from flask import Response, current_app, render_template
+
+from calgen.category_seo import category_copy, item_list, month_breakdown, top_groups
 
 from calgen.site_config import get_config
 from calgen.routes.common import (
@@ -38,6 +40,9 @@ def register_routes(app):
         filtered_events = [e for e in events if slug in e.get('categories', [])]
         days = prepare_events_by_day(filtered_events, window_start=local_today())
         category = categories[slug]
+        copy = category_copy(slug, category, current_app.category_seo)
+        base_url = get_config().get('base_url', '')
+        page_url = f"{base_url}/categories/{slug}/"
         stats = {'upcoming_events': len(filtered_events)}
         return render_template('category_page.html',
                                days=days,
@@ -46,6 +51,12 @@ def register_routes(app):
                                category_name=category['name'],
                                category_description=category.get('description', ''),
                                category_slug=slug,
+                               seo=copy,
+                               next_event=_next_event(filtered_events),
+                               top_groups=top_groups(filtered_events),
+                               months=month_breakdown(filtered_events, slug),
+                               item_list=item_list(filtered_events, name=copy['phrase'],
+                                                   page_url=page_url, base_url=base_url),
                                sidebar=get_sidebar_data(active_category=slug))
 
     @app.route("/categories/<slug>/<int:year>/<int:month>/")
@@ -72,6 +83,7 @@ def register_routes(app):
         category = categories[slug]
         stats = {'upcoming_events': len(month_events)}
         return render_template('category_month_page.html',
+                               seo=category_copy(slug, category, current_app.category_seo),
                                days=days,
                                highlights=select_highlights(month_events),
                                stats=stats,
@@ -137,3 +149,22 @@ def register_routes(app):
         return public_events_json(
             events, title=f"Upcoming {categories[slug]['name']} events",
             page=f"/categories/{slug}/")
+
+
+def _next_event(events):
+    """The soonest event that starts today or later, for the meta description.
+
+    A multi-day event that began yesterday is still listed, but "next up"
+    should name something a reader can still get to the start of.
+    """
+    today = local_today().isoformat()
+    upcoming = [e for e in events if str(e.get('date') or '') >= today]
+    if not upcoming:
+        return None
+    soonest = min(upcoming, key=lambda e: (str(e.get('date') or ''), e.get('title') or ''))
+    try:
+        d = date.fromisoformat(str(soonest['date']))
+        when = f"{calendar.month_abbr[d.month]} {d.day}"
+    except ValueError:
+        when = ''
+    return {'title': soonest.get('title') or '', 'when': when}

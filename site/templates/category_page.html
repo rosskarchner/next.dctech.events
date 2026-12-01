@@ -1,16 +1,19 @@
 {% extends "base.html" %}
 
-{% block title %}{{ category_name }} Events - {{ site_name }}{% endblock %}
+{# Wording comes from site/category_seo.yaml via calgen.category_seo: the
+   category's own `description` is a classification note for the QC tools,
+   and its name ("AI & Machine Learning") is not what people search for. #}
+{% block title %}{{ seo.phrase }}: {{ category_name }} in DC, MD &amp; VA | {{ site_name }}{% endblock %}
 
 {% block robots %}<meta name="robots" content="{% if stats.upcoming_events == 0 %}noindex, follow{% else %}index, follow{% endif %}">{% endblock %}
 
-{% block description %}{{ stats.upcoming_events }} upcoming {{ category_name }} tech event{{ '' if stats.upcoming_events == 1 else 's' }} in Washington, DC, Maryland and Virginia. {{ category_description or 'Updated daily, with links straight to each organizer.' }}{% endblock %}
+{% block description %}{{ stats.upcoming_events }} upcoming {{ seo.short_name }} event{{ '' if stats.upcoming_events == 1 else 's' }} in Washington, DC, Maryland and Virginia.{% if next_event %} Next up: {{ next_event.title }}{% if next_event.when %} ({{ next_event.when }}){% endif %}.{% endif %} {{ seo.intro or 'Updated daily, with links straight to each organizer.' }}{% endblock %}
 
-{% block og_title %}Upcoming {{ category_name }} Events in DC{% endblock %}
-{% block og_description %}{{ stats.upcoming_events }} upcoming {{ category_name }} tech event{{ '' if stats.upcoming_events == 1 else 's' }} in the DC, Maryland and Virginia area.{% endblock %}
+{% block og_title %}{{ seo.phrase }}: Upcoming {{ category_name }} in the DC Area{% endblock %}
+{% block og_description %}{{ stats.upcoming_events }} upcoming {{ seo.short_name }} event{{ '' if stats.upcoming_events == 1 else 's' }} in the DC, Maryland and Virginia area.{% endblock %}
 
-{% block twitter_title %}Upcoming {{ category_name }} Events in DC{% endblock %}
-{% block twitter_description %}{{ stats.upcoming_events }} upcoming {{ category_name }} tech event{{ '' if stats.upcoming_events == 1 else 's' }} in the DC, Maryland and Virginia area.{% endblock %}
+{% block twitter_title %}{{ seo.phrase }}: Upcoming {{ category_name }} in the DC Area{% endblock %}
+{% block twitter_description %}{{ stats.upcoming_events }} upcoming {{ seo.short_name }} event{{ '' if stats.upcoming_events == 1 else 's' }} in the DC, Maryland and Virginia area.{% endblock %}
 
 {% block og_image %}/static/og/category-{{ category_slug }}.png{% endblock %}
 {% block og_image_alt %}{{ category_name }} Events{% endblock %}
@@ -18,17 +21,46 @@
 {% block content %}
 <div class="home-container">
     <section class="events-section">
-        <h1>{{ category_name }}</h1>
+        <h1>{{ seo.heading }}</h1>
 
-        {% if category_description %}
-            <p class="category-description">{{ category_description }}</p>
+        {% if seo.intro %}
+            <p class="category-description">{{ seo.intro }}</p>
         {% endif %}
 
         {% if stats.upcoming_events == 0 %}
-            <p>No upcoming {{ category_name }} events found. <a href="/">View all events</a> or <a href="{{ add_events_link }}">add an event</a>.</p>
+            <p>No upcoming {{ seo.short_name }} events found. <a href="/">View all events</a> or <a href="{{ add_events_link }}">add an event</a>.</p>
         {% else %}
             {% include "partials/highlight_box.html" %}
             {% include "partials/events_by_day.html" %}
+        {% endif %}
+
+        {% if top_groups or months %}
+        <section class="category-about">
+            {% if top_groups %}
+            <h2>Groups hosting {{ seo.short_name }} events</h2>
+            <ul class="category-groups">
+                {% for group in top_groups %}
+                <li>{% if group.url %}<a href="{{ group.url }}" rel="noopener">{{ group.name }}</a>{% else %}{{ group.name }}{% endif %}
+                    <span class="count">{{ group.count }} upcoming</span></li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+
+            {% if months %}
+            <h2>{{ seo.phrase }} by month</h2>
+            <ul class="category-months">
+                {% for m in months %}
+                <li><a href="{{ m.url }}">{{ seo.short_name }} events in {{ m.name }}</a> <span class="count">{{ m.count }}</span></li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+
+            <h2>Follow {{ seo.short_name }} events</h2>
+            <p>Add every {{ seo.short_name }} event in the DC area to your calendar with the
+                <a href="feed.ics">iCal feed</a>, follow the <a href="feed.xml">RSS feed</a>,
+                or get the data as <a href="events.json">JSON</a>.
+                Know of one we're missing? <a href="{{ add_events_link }}">Add an event</a>.</p>
+        </section>
         {% endif %}
     </section>
 </div>
@@ -39,6 +71,11 @@
     <link rel="alternate" type="application/rss+xml" title="{{ category_name }} Events RSS Feed" href="feed.xml">
     <link rel="alternate" type="text/calendar" title="{{ category_name }} Events iCal Feed" href="feed.ics">
     <link rel="alternate" type="application/json" title="{{ category_name }} Events JSON" href="events.json">
+{% if item_list.itemListElement %}
+<script type="application/ld+json">
+{{ item_list | tojson }}
+</script>
+{% endif %}
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
