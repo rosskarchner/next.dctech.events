@@ -91,7 +91,7 @@ whichever host serves a valid feed, and probe it before trusting it.
 
 ## Phase 1 — fixed listing sources
 
-Four sources, every run:
+Five sources, every run:
 
 - **`eventbrite.com/d/dc--washington/technology/`** — heavy client-side
   rendering; WebFetch comes back empty or partial. Use the browser tool:
@@ -148,6 +148,24 @@ Four sources, every run:
   when there is no street address, say so in the evidence. Skip the
   invite-only **VIP Lunch** entries. Virtual events are on a separate
   national site (`virtual-events.aitinkerers.org`) and are out of scope.
+
+- **National IQ's Luma calendar** (`luma.com/national-iq`, feed
+  `https://api2.luma.com/ics/get?entity=calendar&id=cal-JQ8fGTJVoz6o9ot`).
+  National Innovation Quarter is the Arlington/Alexandria innovation district,
+  and its calendar collects dual-use, defense-tech, govtech and startup events
+  around National Landing (Demo Days, vcIQ, Missions + Markets, Fuse industry
+  nights). It was proposed as a group on 2026-12-01 and turned down on purpose:
+  it is partly an aggregator, so a group feed would re-list events already on
+  the site (vcIQ comes through VC in DC, and some entries were already
+  submitted). Don't propose it as a group again. Instead, read the feed for its
+  upcoming events, e.g. with `probe_feeds.py` on the URL above or by fetching
+  the `.ics`, and triage each one as a candidate event. Many entries link out
+  to the organizer's own page (Eventbrite, nvtc.org, dca-live, HubSpot): read
+  the date and venue there, and if that organizer has a feed of its own,
+  consider proposing it as a group. Skip anything already in `get_events`,
+  defense-industry business-development events with no tech content (contract
+  briefings, GovCon pipeline sessions), and national series that only pass
+  through DC (for example the "Deep Tech Connections" breakfasts).
 
 `technical.ly/dc/events/` was a fourth source in the original agent's list
 but is gone as of this skill's first real run (2026-09-27): both WebFetch
