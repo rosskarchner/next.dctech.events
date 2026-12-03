@@ -62,10 +62,32 @@
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
-  "@type": "WebSite",
-  "name": {{ site_name | tojson }},
-  "description": {{ tagline | tojson }},
-  "url": {{ base_url | tojson }}
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": {{ (base_url ~ "/#website") | tojson }},
+      "name": {{ site_name | tojson }},
+      "alternateName": "dctech.events",
+      "description": {{ tagline | tojson }},
+      "url": {{ base_url | tojson }},
+      "publisher": {"@id": {{ (base_url ~ "/#organization") | tojson }}}
+    },
+    {
+      "@type": "Organization",
+      "@id": {{ (base_url ~ "/#organization") | tojson }},
+      "name": {{ site_name | tojson }},
+      "alternateName": "dctech.events",
+      "url": {{ base_url | tojson }},
+      "logo": {{ (base_url ~ "/static/images/icon-512.png") | tojson }},
+      "description": {{ tagline | tojson }},
+      "areaServed": "Washington, DC metropolitan area",
+      "sameAs": [
+        "https://dmv.community/@techevents",
+        "https://bsky.app/profile/dctechevents.bsky.social",
+        "https://github.com/rosskarchner/next.dctech.events"
+      ]
+    }
+  ]
 }
 </script>
 
