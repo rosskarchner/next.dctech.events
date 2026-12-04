@@ -148,6 +148,144 @@ def fetch_json_ld_data(url):
     return result
 
 
+def events_from_calendar(cal, group_id, group=None):
+    """Turn a parsed icalendar.Calendar into calgen event dicts.
+
+    The parsing half of fetch_ical_and_extract_events, split out so the
+    aggregator's in-repo scrapers (which build a Calendar in memory) get
+    exactly the same treatment as a fetched feed: the same window, title
+    and location normalization, cancellation checks, JSON-LD enrichment
+    and virtual detection, and so the same event GUIDs.
+    """
+    group_name = group.get('name') if group else group_id
+    if group_name is None:
+        group_name = str(cal.get('x-wr-calname', '')) or None
+
+    # The window opens at local midnight today, not "now": an event stays
+    # in the cache for the whole of its day, even after it has started or
+    # ended. Comparing starts to "now" made every event drop out of the
+    # cache at the first aggregator run after it began, and the aggregator
+    # then deleted it as if cancelled (next_dctech_events-ax3 follow-up).
+    today_local = datetime.now(local_tz).date()
+    start_dt = local_tz.localize(
+        datetime.combine(today_local, datetime.min.time())).astimezone(timezone.utc)
+    end_dt = start_dt + timedelta(days=HORIZON_DAYS)
+
+    events = []
+
+    def _append_event_data(event):
+        dtstart = event.get('dtstart').dt
+        dtend = event.get('dtend')
+        dtend = dtend.dt if dtend else None
+        end_date_str = ''
+        end_time_str = ''
+        if isinstance(dtstart, datetime):
+            dtstart_utc = dtstart.astimezone(timezone.utc)
+            # Judged by when it ends, so an event under way since an
+            # earlier day (a multi-day conference) is kept too.
+            last_utc = (dtend.astimezone(timezone.utc)
+                        if isinstance(dtend, datetime) else dtstart_utc)
+            if last_utc < start_dt or dtstart_utc > end_dt:
+                return
+            dt_local = dtstart.astimezone(local_tz)
+            date_str = dt_local.strftime('%Y-%m-%d')
+            time_str = dt_local.strftime('%H:%M')
+            if time_str == '00:00':
+                time_str = ''
+            if isinstance(dtend, datetime):
+                dt_end_local = dtend.astimezone(local_tz)
+                end_date_str = dt_end_local.strftime('%Y-%m-%d')
+                end_time_str = dt_end_local.strftime('%H:%M')
+        else:
+            # All-day: DTEND is exclusive (RFC 5545), so a one-day event
+            # on the 30th ends "the 31st". Store its real last day, or
+            # it would show as continuing onto the next day.
+            last_day = dtstart
+            if dtend is not None and not isinstance(dtend, datetime) and dtend > dtstart:
+                last_day = dtend - timedelta(days=1)
+            if last_day < today_local or dtstart > end_dt.date():
+                return
+            date_str = dtstart.strftime('%Y-%m-%d')
+            time_str = ''
+            if last_day > dtstart:
+                end_date_str = last_day.strftime('%Y-%m-%d')
+
+        title = _normalize_title(str(event.get('summary', 'Untitled Event')))
+        if ical_says_cancelled(event):
+            print(f"  Skipping cancelled event (STATUS): {title}")
+            return
+        if title_says_cancelled(title):
+            print(f"  Skipping cancelled event (title): {title}")
+            return
+        event_url = event_link(event, group)
+
+        is_virtual = False
+        # Normalized here rather than downstream so the tidy value is what
+        # gets cached, rendered, and compared — Meetup doubles the trailing
+        # "City, ST" on most of its feeds (next_dctech_events-8so).
+        ical_location = normalize_location(str(event.get('location', '')))
+        resolved_location = ical_location
+        if event_url:
+            ld_data = fetch_json_ld_data(event_url)
+            if ld_data.get('cancelled'):
+                print(f"  Skipping cancelled event: {title}")
+                return
+            if ld_data.get('title'):
+                title = _normalize_title(ld_data['title'])
+            is_virtual = ld_data.get('is_virtual', False)
+            if not ical_location and ld_data.get('location'):
+                resolved_location = normalize_location(ld_data['location'])
+
+        if not is_virtual:
+            virtual_keywords = ['virtual', 'online', 'remote', 'zoom', 'webinar', 'livestream', 'live stream', 'internet']
+            is_virtual = any(kw in resolved_location.lower() for kw in virtual_keywords)
+
+        event_data = {
+            'title': title,
+            'date': date_str,
+            'time': time_str,
+            'end_date': end_date_str,
+            'end_time': end_time_str,
+            'url': event_url,
+            'location': resolved_location,
+            'description': str(event.get('description', '')),
+            'group': group_name,
+            'group_id': group_id,
+            'location_type': 'virtual' if is_virtual else 'physical',
+        }
+
+        event_categories = set(group.get('categories', []) if group else [])
+        ical_categories = event.get('categories')
+        if ical_categories:
+            if not isinstance(ical_categories, list):
+                ical_categories = [ical_categories]
+            for cat in ical_categories:
+                if hasattr(cat, 'to_ical'):
+                    val = cat.to_ical().decode('utf-8')
+                    for c in val.split(','):
+                        c_clean = c.strip()
+                        if c_clean:
+                            event_categories.add(c_clean)
+                elif isinstance(cat, str):
+                    for c in cat.split(','):
+                        c_clean = c.strip()
+                        if c_clean:
+                            event_categories.add(c_clean)
+
+        event_data['categories'] = list(event_categories)
+        events.append(event_data)
+
+    for vevent in cal.walk('VEVENT'):
+        if vevent.get('rrule'):
+            recurring_cal = icalendar.Calendar()
+            recurring_cal.add_component(vevent)
+            for expanded_event in recurring_ical_events.of(recurring_cal).between(start_dt, end_dt):
+                _append_event_data(expanded_event)
+        else:
+            _append_event_data(vevent)
+    return events
+
+
 def fetch_ical_and_extract_events(url, group_id, group=None):
     try:
         print(f"Fetching iCal feed from {url}")
@@ -189,132 +327,7 @@ def fetch_ical_and_extract_events(url, group_id, group=None):
             return None
 
         cal = icalendar.Calendar.from_ical(response.content)
-        group_name = group.get('name') if group else group_id
-        if group_name is None:
-            group_name = str(cal.get('x-wr-calname', '')) or None
-
-        # The window opens at local midnight today, not "now": an event stays
-        # in the cache for the whole of its day, even after it has started or
-        # ended. Comparing starts to "now" made every event drop out of the
-        # cache at the first aggregator run after it began, and the aggregator
-        # then deleted it as if cancelled (next_dctech_events-ax3 follow-up).
-        today_local = datetime.now(local_tz).date()
-        start_dt = local_tz.localize(
-            datetime.combine(today_local, datetime.min.time())).astimezone(timezone.utc)
-        end_dt = start_dt + timedelta(days=HORIZON_DAYS)
-
-        events = []
-
-        def _append_event_data(event):
-            dtstart = event.get('dtstart').dt
-            dtend = event.get('dtend')
-            dtend = dtend.dt if dtend else None
-            end_date_str = ''
-            end_time_str = ''
-            if isinstance(dtstart, datetime):
-                dtstart_utc = dtstart.astimezone(timezone.utc)
-                # Judged by when it ends, so an event under way since an
-                # earlier day (a multi-day conference) is kept too.
-                last_utc = (dtend.astimezone(timezone.utc)
-                            if isinstance(dtend, datetime) else dtstart_utc)
-                if last_utc < start_dt or dtstart_utc > end_dt:
-                    return
-                dt_local = dtstart.astimezone(local_tz)
-                date_str = dt_local.strftime('%Y-%m-%d')
-                time_str = dt_local.strftime('%H:%M')
-                if time_str == '00:00':
-                    time_str = ''
-                if isinstance(dtend, datetime):
-                    dt_end_local = dtend.astimezone(local_tz)
-                    end_date_str = dt_end_local.strftime('%Y-%m-%d')
-                    end_time_str = dt_end_local.strftime('%H:%M')
-            else:
-                # All-day: DTEND is exclusive (RFC 5545), so a one-day event
-                # on the 30th ends "the 31st". Store its real last day, or
-                # it would show as continuing onto the next day.
-                last_day = dtstart
-                if dtend is not None and not isinstance(dtend, datetime) and dtend > dtstart:
-                    last_day = dtend - timedelta(days=1)
-                if last_day < today_local or dtstart > end_dt.date():
-                    return
-                date_str = dtstart.strftime('%Y-%m-%d')
-                time_str = ''
-                if last_day > dtstart:
-                    end_date_str = last_day.strftime('%Y-%m-%d')
-
-            title = _normalize_title(str(event.get('summary', 'Untitled Event')))
-            if ical_says_cancelled(event):
-                print(f"  Skipping cancelled event (STATUS): {title}")
-                return
-            if title_says_cancelled(title):
-                print(f"  Skipping cancelled event (title): {title}")
-                return
-            event_url = event_link(event, group)
-
-            is_virtual = False
-            # Normalized here rather than downstream so the tidy value is what
-            # gets cached, rendered, and compared — Meetup doubles the trailing
-            # "City, ST" on most of its feeds (next_dctech_events-8so).
-            ical_location = normalize_location(str(event.get('location', '')))
-            resolved_location = ical_location
-            if event_url:
-                ld_data = fetch_json_ld_data(event_url)
-                if ld_data.get('cancelled'):
-                    print(f"  Skipping cancelled event: {title}")
-                    return
-                if ld_data.get('title'):
-                    title = _normalize_title(ld_data['title'])
-                is_virtual = ld_data.get('is_virtual', False)
-                if not ical_location and ld_data.get('location'):
-                    resolved_location = normalize_location(ld_data['location'])
-
-            if not is_virtual:
-                virtual_keywords = ['virtual', 'online', 'remote', 'zoom', 'webinar', 'livestream', 'live stream', 'internet']
-                is_virtual = any(kw in resolved_location.lower() for kw in virtual_keywords)
-
-            event_data = {
-                'title': title,
-                'date': date_str,
-                'time': time_str,
-                'end_date': end_date_str,
-                'end_time': end_time_str,
-                'url': event_url,
-                'location': resolved_location,
-                'description': str(event.get('description', '')),
-                'group': group_name,
-                'group_id': group_id,
-                'location_type': 'virtual' if is_virtual else 'physical',
-            }
-
-            event_categories = set(group.get('categories', []) if group else [])
-            ical_categories = event.get('categories')
-            if ical_categories:
-                if not isinstance(ical_categories, list):
-                    ical_categories = [ical_categories]
-                for cat in ical_categories:
-                    if hasattr(cat, 'to_ical'):
-                        val = cat.to_ical().decode('utf-8')
-                        for c in val.split(','):
-                            c_clean = c.strip()
-                            if c_clean:
-                                event_categories.add(c_clean)
-                    elif isinstance(cat, str):
-                        for c in cat.split(','):
-                            c_clean = c.strip()
-                            if c_clean:
-                                event_categories.add(c_clean)
-
-            event_data['categories'] = list(event_categories)
-            events.append(event_data)
-
-        for vevent in cal.walk('VEVENT'):
-            if vevent.get('rrule'):
-                recurring_cal = icalendar.Calendar()
-                recurring_cal.add_component(vevent)
-                for expanded_event in recurring_ical_events.of(recurring_cal).between(start_dt, end_dt):
-                    _append_event_data(expanded_event)
-            else:
-                _append_event_data(vevent)
+        events = events_from_calendar(cal, group_id, group)
 
         with open(cache_file, 'w') as f:
             json.dump(events, f)

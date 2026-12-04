@@ -7,13 +7,17 @@ DynamoDB at invocation start, lets calgen's function do its normal file I/O
 results back to ICAL#{group_id}/META cache items and EVENT#{guid}
 (source='ical') items. Reads the group list from DynamoDB, not _groups/*.yaml.
 
+A group can name an in-repo scraper (`scraper` field, see scrapers/) instead
+of an `ical` URL. Its events are built into an in-memory calendar and parsed
+by the same calgen code as a fetched feed, then persisted the same way.
+
 Also persists the JSON-LD page-metadata cache (one CACHE#jsonld blob item)
 so Meetup pages aren't refetched on every 4-hour run.
 """
 import json
 import os
 import shutil
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 SITE_DIR = '/tmp/calgen-site'  # nosec - Lambda scratch space
 
@@ -28,11 +32,13 @@ if not os.path.exists(os.path.join(SITE_DIR, 'config.yaml')):
 os.environ['CALGEN_SITE_DIR'] = SITE_DIR
 os.chdir(SITE_DIR)
 
-from calgen.calendars import fetch_ical_and_extract_events, local_tz  # noqa: E402
+from calgen.calendars import (events_from_calendar,  # noqa: E402
+                              fetch_ical_and_extract_events, local_tz)
 from calgen.event_utils import (calculate_event_hash, event_categories,  # noqa: E402
                                 event_last_day, matches_skip_phrases)
 
 import db  # noqa: E402
+import scrapers  # noqa: E402
 
 ICAL_CACHE_DIR = os.path.join(SITE_DIR, '_cache', 'ical')
 JSON_LD_CACHE_DIR = os.path.join(SITE_DIR, '_cache', 'json-ld')
@@ -93,6 +99,71 @@ def _persist_jsonld_cache():
     })
 
 
+def _read_json(path):
+    if not os.path.exists(path):
+        return None
+    with open(path) as f:
+        return json.load(f)
+
+
+# A scraped site is read at most this often. Just under 12 hours, so with the
+# 4-hourly schedule a scraper runs on every third pass: about twice a day.
+SCRAPER_MIN_INTERVAL = timedelta(hours=11)
+
+
+def fetch_scraper_events(group):
+    """Run the group's named scraper and return calgen event dicts.
+
+    Raises (ScraperError or anything else) rather than returning nothing
+    when the source can't be read: lambda_handler then leaves the group out
+    of `processed`, so its cached and materialized events stay as they are
+    instead of being pruned as if every one had been cancelled. A scrape that
+    suddenly finds no events while upcoming ones are cached is treated the
+    same way, since a changed page layout looks exactly like that.
+
+    Throttled by `last_scrape` in the group's ICAL# meta: within
+    SCRAPER_MIN_INTERVAL of the last scrape, the cached events are returned
+    as they are. _persist_group saves that meta even when the events are
+    unchanged (scraper groups only); the site-build trigger ignores changes
+    confined to `meta`, so this costs no rebuild.
+    """
+    gid = group['id']
+    name = group['scraper']
+    cache_file = os.path.join(ICAL_CACHE_DIR, f'{gid}.json')
+    meta_file = os.path.join(ICAL_CACHE_DIR, f'{gid}.meta')
+    cached = _read_json(cache_file)
+    meta = _read_json(meta_file) or {}
+    now = datetime.now(timezone.utc)
+    last = meta.get('last_scrape')
+    if (cached is not None and last and meta.get('scraper') == name
+            and now - datetime.fromisoformat(last) < SCRAPER_MIN_INTERVAL):
+        print(f'  {gid}: scraped {last}, using cached events')
+        return cached
+
+    cal, count = scrapers.scrape_calendar(name)
+    events = events_from_calendar(cal, gid, group)
+    if not events:
+        today = _local_today()
+        upcoming = [ev for ev in (cached or [])
+                    if ev.get('date') and event_last_day(ev) >= today]
+        if upcoming:
+            raise scrapers.ScraperError(
+                f'{name} found {count} events but {len(upcoming)} upcoming are '
+                'cached; keeping them (page layout change?)')
+    os.makedirs(ICAL_CACHE_DIR, exist_ok=True)
+    with open(cache_file, 'w') as f:
+        json.dump(events, f)
+    with open(meta_file, 'w') as f:
+        json.dump({'scraper': name, 'last_scrape': now.isoformat()}, f)
+    return events
+
+
+def _fetch_group_events(group):
+    if group.get('scraper'):
+        return fetch_scraper_events(group)
+    return fetch_ical_and_extract_events(group['ical'], group['id'], group)
+
+
 def _local_today():
     """Today in the site's timezone. Lambda runs in UTC, so date.today()
     turns over at 8 pm Eastern."""
@@ -137,12 +208,17 @@ def _persist_group(group, events):
     # also skips persisting fresh fetch meta (etag/last_fetch), which only
     # means the next run re-fetches — the run cadence already matches
     # calgen's 4-hour throttle, so nothing is lost.
+    # Scraper groups are the exception: their meta carries the last_scrape
+    # time that throttles them, so it is saved even when the events are the
+    # same. The site-build trigger ignores changes confined to `meta`
+    # (NON_SEMANTIC_ATTRS), so that write starts no rebuild.
     writes = 0
     today = _local_today()
     existing_cache = db.get_ical_cache(gid)
     events = list(events) + _carry_forward_today(
         events, (existing_cache or {}).get('events'), today)
-    if existing_cache is None or existing_cache.get('events') != events:
+    if (existing_cache is None or existing_cache.get('events') != events
+            or (group.get('scraper') and existing_cache.get('meta') != meta)):
         db.put_ical_cache(gid, events, meta)
         writes += 1
 
@@ -211,7 +287,7 @@ def lambda_handler(event, context):
     only_groups = set((event or {}).get('groups', []))
 
     groups = [g for g in db.get_all_groups()
-              if g.get('active', True) and g.get('ical')]
+              if g.get('active', True) and (g.get('scraper') or g.get('ical'))]
     if only_groups:
         groups = [g for g in groups if g['id'] in only_groups]
 
@@ -226,7 +302,7 @@ def lambda_handler(event, context):
             errors.append('time budget exhausted; remaining groups skipped')
             break
         try:
-            events = fetch_ical_and_extract_events(group['ical'], group['id'], group)
+            events = _fetch_group_events(group)
             if events is None:
                 continue  # fetch failed with no cache — nothing to persist
             fresh, writes = _persist_group(group, events)

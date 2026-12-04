@@ -52,11 +52,12 @@ if [ -d lambda_src/ical_aggregator ] && [ -e lambda_src/ical_aggregator/handler.
   mkdir -p build/ical_aggregator
   cp -r lambda_src/ical_aggregator/. build/ical_aggregator/
   cp lambda_src/api/db.py lambda_src/api/event_utils.py build/ical_aggregator/
-  rm -rf build/ical_aggregator/test_*.py build/ical_aggregator/__pycache__
+  rm -rf build/ical_aggregator/test_*.py build/ical_aggregator/__pycache__ \
+         build/ical_aggregator/scrapers/__pycache__
   # calgen imported directly from packages/calgen (not re-implemented) + deps
   uv pip install "${UV_ARGS[@]}" --target build/ical_aggregator \
     "${CALGEN_FRESH[@]}" "$CALGEN" requests icalendar pytz recurring-ical-events \
-    beautifulsoup4 pyyaml python-dateutil dateparser usaddress
+    beautifulsoup4 lxml pyyaml python-dateutil dateparser usaddress
 fi
 
 # ── newsletter ──────────────────────────────────────────────────────

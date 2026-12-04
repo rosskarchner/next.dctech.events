@@ -431,7 +431,7 @@ def _group_item_to_dict(item):
     """Convert a DynamoDB GROUP item to a dict."""
     slug = item['PK'].split('#', 1)[1]
     group = {'id': slug, 'name': item.get('name', ''), 'active': item.get('active', True)}
-    for field in ['website', 'ical', 'fallback_url', 'categories',
+    for field in ['website', 'ical', 'scraper', 'fallback_url', 'categories',
                   'suppress_urls', 'suppress_guid', 'scan_for_metadata',
                   'url_override', 'skip_phrases', 'category_rules']:
         if field in item:
