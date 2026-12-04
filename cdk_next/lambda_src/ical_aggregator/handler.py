@@ -32,6 +32,7 @@ if not os.path.exists(os.path.join(SITE_DIR, 'config.yaml')):
 os.environ['CALGEN_SITE_DIR'] = SITE_DIR
 os.chdir(SITE_DIR)
 
+from calgen import calendars as calgen_calendars  # noqa: E402
 from calgen.calendars import (events_from_calendar,  # noqa: E402
                               fetch_ical_and_extract_events, local_tz)
 from calgen.event_utils import (calculate_event_hash, event_categories,  # noqa: E402
@@ -337,12 +338,18 @@ def lambda_handler(event, context):
             events = _fetch_group_events(group)
             if events is None:
                 # fetch failed with no cache — nothing to persist
-                failed[group['id']] = 'fetch failed and nothing is cached'
+                failed[group['id']] = (calgen_calendars.FETCH_ERRORS.pop(group['id'], None)
+                                       or 'fetch failed and nothing is cached')
                 continue
             fresh, writes = _persist_group(group, events)
             all_fresh |= fresh
             total_writes += writes
             processed.add(group['id'])
+            # calgen serves a failed feed's cached events; still count it
+            # as a failure so a feed that stays dead gets noticed.
+            feed_error = calgen_calendars.FETCH_ERRORS.pop(group['id'], None)
+            if feed_error and not _is_scraped(group):
+                failed[group['id']] = feed_error
         except Exception as e:
             errors.append(f"{group['id']}: {e}")
             failed[group['id']] = str(e)

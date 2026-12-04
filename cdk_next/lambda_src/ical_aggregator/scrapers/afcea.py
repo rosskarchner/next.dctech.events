@@ -6,7 +6,7 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 import re
 from icalendar import Calendar as ICalCalendar
-from .base import BaseScraper, Event
+from .base import BaseScraper, Event, is_dmv_event
 
 
 class AfceaScraper(BaseScraper):
@@ -33,6 +33,21 @@ class AfceaScraper(BaseScraper):
 
     name = "AFCEA"
     url = "https://www.afcea.org/events"
+
+    # AFCEA's DC-area chapters. A listing names its organizing chapter, which
+    # is a better guide than the location: Hampton Roads events often give
+    # just "VA" as theirs.
+    LOCAL_CHAPTERS = {
+        'Washington DC Chapter', 'Northern Virginia Chapter', 'Belvoir Chapter',
+        'Bethesda Chapter', 'Central Maryland Chapter', 'Quantico-Potomac Chapter',
+        'Southern Maryland Chapter', 'Aberdeen Chapter', 'Fort Meade Chapter',
+    }
+
+    def keep(self, event: Event) -> bool:
+        chapter = getattr(event, 'chapter', '')
+        if chapter and chapter.endswith('Chapter') and chapter not in self.LOCAL_CHAPTERS:
+            return False
+        return is_dmv_event(event)
 
     def _fetch_url(self, url: str, headers: dict) -> bytes:
         return self.fetch(url, headers)
@@ -199,7 +214,7 @@ class AfceaScraper(BaseScraper):
             start_date = start_date.date()
             end_date = start_date
 
-        return Event(
+        event = Event(
             title=title,
             start_date=start_date,
             end_date=end_date,
@@ -207,6 +222,9 @@ class AfceaScraper(BaseScraper):
             description=description,
             url=url
         )
+        chapter_elem = item.find(class_='field--name-chapter')
+        event.chapter = chapter_elem.get_text(' ', strip=True) if chapter_elem else ''
+        return event
     
     def _extract_time_range(self, item) -> Optional[Tuple[time, Optional[time]]]:
         """Look for an explicit time-of-day on the listing page itself, e.g.

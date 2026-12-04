@@ -52,3 +52,13 @@ def test_both_sections(stub):
     out = qn.lambda_handler({"dry_run": True}, None)
     assert out["subject"] == "1 pending submission, 1 failing group source on DC Tech Events"
     assert "awaiting review" in out["body"] and "failing for a day" in out["body"]
+
+
+def test_threshold_override_only_in_dry_run(stub, monkeypatch):
+    stub([], {"afcea": _h(datetime.now(timezone.utc).isoformat())})
+    out = qn.lambda_handler({"dry_run": True, "failing_for_hours": 0}, None)
+    assert out["failing"] == 1 and "afcea" in out["body"]
+    sent = []
+    monkeypatch.setattr(qn.ses, "send_email", lambda **kw: sent.append(kw))
+    assert qn.lambda_handler({"failing_for_hours": 0}, None)["sent"] is False
+    assert sent == []

@@ -336,10 +336,11 @@ def test_dmv_filter(location, keep):
 
 # ── AFCEA ───────────────────────────────────────────────────────────
 
-def _afcea_item(title, href, when, time_text="", location="Reston, VA"):
+def _afcea_item(title, href, when, time_text="", location="Reston, VA", chapter=""):
     t = f'<div class="field--name-time">{time_text}</div>' if time_text else ""
+    c = f'<div class="field field--name-chapter">{chapter}</div>' if chapter else ""
     return (f'<div class="event-item"><h3 class="title"><a href="{href}">{title}</a></h3>'
-            f'<time>{when}</time>{t}<div class="location">{location}</div></div>')
+            f'{c}<time>{when}</time>{t}<div class="location">{location}</div></div>')
 
 
 def test_afcea_follows_pages_and_reads_time_ranges(pages):
@@ -515,3 +516,57 @@ def test_handler_records_failed_groups(monkeypatch, cache_dir, health):
 
     handler.lambda_handler({}, None)
     assert health["groups"]["defensescoop"]["last_error"] == "site down"
+
+
+# ── iCal feed failures reach source health (next_dctech_events-5bp) ──
+
+def test_failed_ical_feed_is_recorded_but_cache_still_served(monkeypatch, cache_dir, health):
+    group = {"id": "plain", "name": "Plain", "ical": "https://feed.example/x.ics"}
+    monkeypatch.setattr(handler.db, "get_all_groups", lambda: [group])
+    monkeypatch.setattr(handler, "_seed_caches", lambda groups: None)
+    monkeypatch.setattr(handler, "_persist_jsonld_cache", lambda: None)
+    persisted = []
+    monkeypatch.setattr(handler, "_persist_group", lambda g, e: persisted.append(e) or (set(), 0))
+    monkeypatch.setattr(handler, "_prune_stale_ical_events", lambda p, f: 0)
+    monkeypatch.setattr("calgen.calendars.ICAL_CACHE_DIR", str(cache_dir))
+    (cache_dir / "plain.json").write_text(json.dumps([UPCOMING]))
+
+    class Resp:
+        status_code = 503
+        headers = {}
+    monkeypatch.setattr("calgen.calendars.safe_get", lambda *a, **k: Resp())
+
+    handler.lambda_handler({}, None)
+
+    assert persisted == [[UPCOMING]]  # cached events kept, group processed
+    assert health["groups"]["plain"]["last_error"] == "HTTP 503 from https://feed.example/x.ics"
+
+
+def test_recovered_ical_feed_clears_its_failure(monkeypatch, cache_dir, health):
+    health["groups"] = {"plain": {"failures": 3, "first_failure": "x", "last_failure": "x", "last_error": "e"}}
+    group = {"id": "plain", "name": "Plain", "ical": "https://feed.example/x.ics"}
+    monkeypatch.setattr(handler.db, "get_all_groups", lambda: [group])
+    monkeypatch.setattr(handler, "_seed_caches", lambda groups: None)
+    monkeypatch.setattr(handler, "_persist_jsonld_cache", lambda: None)
+    monkeypatch.setattr(handler, "_persist_group", lambda g, e: (set(), 0))
+    monkeypatch.setattr(handler, "_prune_stale_ical_events", lambda p, f: 0)
+
+    class Resp:
+        status_code = 200
+        headers = {}
+        content = b"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n"
+    monkeypatch.setattr("calgen.calendars.safe_get", lambda *a, **k: Resp())
+
+    handler.lambda_handler({}, None)
+    assert health["groups"] == {}
+
+
+def test_afcea_filters_by_chapter_when_location_is_vague(pages):
+    pages[scrapers.AfceaScraper.url] = "<html><body>" + "".join([
+        _afcea_item("Small Business Breakfast", "/sbb", LONG, location="VA",
+                    chapter="Washington DC Chapter"),
+        _afcea_item("Maritime Operations Summit", "/mois", LONG, location="VA",
+                    chapter="Hampton Roads Chapter"),
+        _afcea_item("National Event", "/nat", LONG, location="Washington, DC"),
+    ]) + "</body></html>"
+    assert {e["title"] for e in _events("afcea")} == {"Small Business Breakfast", "National Event"}

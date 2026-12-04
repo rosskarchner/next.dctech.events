@@ -286,6 +286,13 @@ def events_from_calendar(cal, group_id, group=None):
     return events
 
 
+# group_id -> why its last fetch failed. fetch_ical_and_extract_events falls
+# back to the cached events on failure, so its return value cannot say a
+# feed is broken; callers that want to notice (the iCal aggregator's source
+# health) read this instead. A fetch that reaches the feed clears the entry.
+FETCH_ERRORS = {}
+
+
 def fetch_ical_and_extract_events(url, group_id, group=None):
     try:
         print(f"Fetching iCal feed from {url}")
@@ -313,6 +320,7 @@ def fetch_ical_and_extract_events(url, group_id, group=None):
         response = safe_get(url, headers=headers, timeout=30)
 
         if response.status_code == 304:
+            FETCH_ERRORS.pop(group_id, None)
             print(f"  No changes for {group_id}")
             if os.path.exists(cache_file):
                 with open(cache_file, 'r') as f:
@@ -321,6 +329,7 @@ def fetch_ical_and_extract_events(url, group_id, group=None):
 
         if response.status_code != 200:
             print(f"  Error fetching {url}: {response.status_code}")
+            FETCH_ERRORS[group_id] = f"HTTP {response.status_code} from {url}"
             if os.path.exists(cache_file):
                 with open(cache_file, 'r') as f:
                     return json.load(f)
@@ -328,6 +337,7 @@ def fetch_ical_and_extract_events(url, group_id, group=None):
 
         cal = icalendar.Calendar.from_ical(response.content)
         events = events_from_calendar(cal, group_id, group)
+        FETCH_ERRORS.pop(group_id, None)
 
         with open(cache_file, 'w') as f:
             json.dump(events, f)
@@ -344,6 +354,7 @@ def fetch_ical_and_extract_events(url, group_id, group=None):
 
     except Exception as e:
         print(f"  Error processing {group_id}: {e}")
+        FETCH_ERRORS[group_id] = f"{type(e).__name__}: {e}"[:500]
         if os.path.exists(cache_file):
             with open(cache_file, 'r') as f:
                 return json.load(f)

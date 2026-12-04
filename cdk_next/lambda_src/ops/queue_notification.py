@@ -44,8 +44,8 @@ def _format(drafts):
 FAILING_FOR = timedelta(hours=24)
 
 
-def failing_sources(health, now=None):
-    """Groups whose source has failed continuously for FAILING_FOR or more."""
+def failing_sources(health, now=None, failing_for=FAILING_FOR):
+    """Groups whose source has failed continuously for failing_for or more."""
     now = now or datetime.now(timezone.utc)
     out = []
     for gid, h in sorted(health.items()):
@@ -53,7 +53,7 @@ def failing_sources(health, now=None):
             since = datetime.fromisoformat(h['first_failure'])
         except (KeyError, TypeError, ValueError):
             continue
-        if now - since >= FAILING_FOR:
+        if now - since >= failing_for:
             out.append((gid, h))
     return out
 
@@ -69,7 +69,12 @@ def lambda_handler(event, context):
     event = event or {}
     drafts = db.get_drafts_by_status('pending')
     count = len(drafts)
-    failing = failing_sources(db.get_source_health())
+    failing_for = FAILING_FOR
+    if event.get('dry_run') and event.get('failing_for_hours') is not None:
+        # Lets a dry run show the failing-sources section without waiting a
+        # day; the scheduled (sending) run always uses FAILING_FOR.
+        failing_for = timedelta(hours=float(event['failing_for_hours']))
+    failing = failing_sources(db.get_source_health(), failing_for=failing_for)
 
     if not count and not failing:
         print('No pending submissions or failing sources; no mail sent.')
