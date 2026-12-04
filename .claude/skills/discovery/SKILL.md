@@ -91,7 +91,7 @@ whichever host serves a valid feed, and probe it before trusting it.
 
 ## Phase 1 — fixed listing sources
 
-Five sources, every run:
+Seven sources, every run:
 
 - **`eventbrite.com/d/dc--washington/technology/`** — heavy client-side
   rendering; WebFetch comes back empty or partial. Use the browser tool:
@@ -166,6 +166,59 @@ Five sources, every run:
   defense-industry business-development events with no tech content (contract
   briefings, GovCon pipeline sessions), and national series that only pass
   through DC (for example the "Deep Tech Connections" breakfasts).
+
+- **Virginia Tech's D.C.-area events** (`events.vt.edu/dc-events-all.html`).
+  This curated list of VT's public events in the DC area (mostly the Alexandria
+  Innovation Campus at 3625 Potomac Ave and the Institute for Advanced
+  Computing) is maintained by VT's DC-area communications team. It has no feed,
+  but plain curl works. The list is server-rendered and its links are
+  `events.vt.edu/events/<yyyy>/<mm>/<slug>.html`. Each event page carries a
+  clean `Event` JSON-LD with `startDate`, `endDate` and a full
+  `location.address`; take the date and venue from that. It lists only about
+  five events at a time, and most are academic: open houses, graduation
+  receptions, policy conferences. Keep the computing ones, such as IAC
+  showcases and symposia, drone and AI demos, and hackathons. Skip ECE/CS
+  colloquia (one-speaker faculty talks) and anything for admitted students or
+  alumni only. A page's JSON-LD time can disagree with its own blurb: the
+  2026-12-08 IAC IMPACT Symposium said 10:00-14:30 in the markup and "an
+  evening" from 3 p.m. in the text. Name any such conflict in the evidence.
+  Each keeper goes in as `propose_event`. Ross wants this page checked every
+  run even when nothing on it qualifies (2026-12-01).
+
+- **Johns Hopkins Bloomberg Center** (`washingtondc.jhu.edu/events/upcoming-events/`,
+  555 Pennsylvania Ave NW). It hosts AI and tech-policy talks, such as the
+  Kara Swisher Discovery Series and AI summits, alongside a lot of arts and
+  politics. curl gets 403, so use the browser tool. The listing filters by
+  category, and only **Science + Technology** entries are worth reading. Each
+  "READ MORE" link goes to `hub.jhu.edu/events/<y>/<m>/<d>/<slug>/`, which
+  has no JSON-LD (also 403 to curl), so read the rendered text in the
+  browser: date, time, "Who can attend?", registration and the "Posted in"
+  and "Tagged" lines. The page names only "Hopkins Bloomberg Center" as the
+  venue; use the street address above. Propose public talks that are about
+  technology. Skip the Peabody concerts and politics panels even when they
+  mention tech in passing.
+
+Other university calendars checked 2026-12-01 and **not** worth a fixed slot.
+Don't re-survey these without a reason.
+- **University-wide calendars are mostly campus life.** GWU
+  (`calendar.gwu.edu`), Howard (`events.howard.edu`) and Northeastern
+  (`calendar.northeastern.edu`, for its Arlington campus) all run Localist,
+  with `/api/2/events`, but they list hundreds of dorm, sports and
+  info-session items for each relevant one. GWU's `tags=` filter is ignored
+  by both the API and the `.ics`, so a feed would bring in all 700-odd events.
+- **UMD CS** (`www.cs.umd.edu/events/ical/umdcs_calendar.ics`) is a valid
+  feed, but it is almost all PhD defenses and seminars.
+- **Couldn't read, and could be revisited with the browser tool:** Georgetown
+  (`calendar.georgetown.edu`, which timed out) and American
+  (`american.edu/calendar`, which returns 403). GMU's calendar runs on
+  Trumba/25Live and wasn't explored.
+- **Georgetown CSET** (`cset.georgetown.edu/events/`) runs real AI and
+  security-policy events at 125 E St NW, but they are infrequent. It had none
+  upcoming when checked.
+- **GMU IDIA** (`idia.gmu.edu/events/`), at Fuse at Mason Square, listed only
+  "TBD" events.
+- **ASU in Washington** (`washingtondc.asu.edu/events`) renders its event list
+  with JavaScript, and no events came through curl.
 
 `technical.ly/dc/events/` was a fourth source in the original agent's list
 but is gone as of this skill's first real run (2026-09-27): both WebFetch
