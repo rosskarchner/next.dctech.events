@@ -20,6 +20,10 @@ ZONE_NAME = "dctech.events"
 USER_POOL_ID = "us-east-1_8Ay4dTt8j"  # dctech-events-users (shared login)
 COGNITO_HOSTED_UI_DOMAIN = "login.dctech.events"
 
+# Legacy domain, redirected wholesale to DOMAIN by NextRedirectStack.
+REDIRECT_DOMAIN = "dctechevents.com"
+REDIRECT_HOSTED_ZONE_ID = "Z01256093SBV195X5X4TH"
+
 # New isolated resources
 TABLE_NAME = "dctech-events-next"
 PREFIX = "dctech-events-next"  # resource-name prefix for all new resources

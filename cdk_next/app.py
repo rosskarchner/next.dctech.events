@@ -23,6 +23,7 @@ from stacks.social_stack import NextSocialStack
 from stacks.updates_stack import NextUpdatesStack
 from stacks.cicd_stack import NextCicdStack
 from stacks.orchestration_stack import NextOrchestrationStack
+from stacks.redirect_stack import NextRedirectStack
 
 app = cdk.App()
 env = cdk.Environment(account=config.ACCOUNT, region=config.REGION)
@@ -73,19 +74,20 @@ ops = NextOpsStack(app, "NextOpsStack", table=db.table, env=env)
 social = NextSocialStack(app, "NextSocialStack", env=env)
 updates = NextUpdatesStack(app, "NextUpdatesStack", table=db.table, env=env)
 cicd = NextCicdStack(app, "NextCicdStack", env=env)
+redirect = NextRedirectStack(app, "NextRedirectStack", env=env)
 
 # Monday's chain. Deliberately last and dependency-free: it reaches the four
 # Lambdas and the CodeBuild project it sequences by name, so none of the stacks
 # that own them has to be deployed in step with it.
 orchestration = NextOrchestrationStack(app, "NextOrchestrationStack", env=env)
 
-# Tags cannot be added during `cdk import`; NextCognitoStack picks them up
+# Tags cannot be added during `cdk import`; imported stacks pick them up
 # on the ordinary deploy that follows.
 _import_mode = os.environ.get("CDK_IMPORT_MODE") == "1"
 for _stack in app.node.children:
     if not isinstance(_stack, cdk.Stack):
         continue
-    if _import_mode and _stack.stack_name == "NextCognitoStack":
+    if _import_mode and _stack.stack_name in ("NextCognitoStack", "NextRedirectStack"):
         continue
     for key, value in config.TAGS.items():
         cdk.Tags.of(_stack).add(key, value)
