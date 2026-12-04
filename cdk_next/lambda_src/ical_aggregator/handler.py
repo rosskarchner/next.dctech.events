@@ -128,7 +128,7 @@ def fetch_scraper_events(group):
     confined to `meta`, so this costs no rebuild.
     """
     gid = group['id']
-    name = group['scraper']
+    name, scraper = scrapers.for_group(group)
     cache_file = os.path.join(ICAL_CACHE_DIR, f'{gid}.json')
     meta_file = os.path.join(ICAL_CACHE_DIR, f'{gid}.meta')
     cached = _read_json(cache_file)
@@ -140,7 +140,7 @@ def fetch_scraper_events(group):
         print(f'  {gid}: scraped {last}, using cached events')
         return cached
 
-    cal, count = scrapers.scrape_calendar(name)
+    cal, count = scrapers.scrape_calendar(scraper)
     events = events_from_calendar(cal, gid, group)
     if not events:
         today = _local_today()
@@ -158,8 +158,12 @@ def fetch_scraper_events(group):
     return events
 
 
+def _is_scraped(group):
+    return bool(group.get('scraper') or group.get('eventbrite_group'))
+
+
 def _fetch_group_events(group):
-    if group.get('scraper'):
+    if _is_scraped(group):
         return fetch_scraper_events(group)
     return fetch_ical_and_extract_events(group['ical'], group['id'], group)
 
@@ -218,7 +222,7 @@ def _persist_group(group, events):
     events = list(events) + _carry_forward_today(
         events, (existing_cache or {}).get('events'), today)
     if (existing_cache is None or existing_cache.get('events') != events
-            or (group.get('scraper') and existing_cache.get('meta') != meta)):
+            or (_is_scraped(group) and existing_cache.get('meta') != meta)):
         db.put_ical_cache(gid, events, meta)
         writes += 1
 
@@ -283,11 +287,38 @@ def _prune_stale_ical_events(processed_group_ids, fresh_guids):
     return removed
 
 
+def _record_source_health(processed, failed, current_ids):
+    """Count consecutive failed runs per group (see db.get_source_health).
+
+    A success clears the group's entry, and entries for groups no longer
+    fetched (deactivated, deleted) are dropped. Written only when something
+    changed, so a healthy run costs one read.
+    """
+    try:
+        before = db.get_source_health()
+        health = {gid: h for gid, h in before.items()
+                  if gid in current_ids and gid not in processed}
+        now = datetime.now(timezone.utc).isoformat(timespec='seconds')
+        for gid, error in failed.items():
+            prev = health.get(gid) or {}
+            health[gid] = {
+                'failures': int(prev.get('failures', 0)) + 1,
+                'first_failure': prev.get('first_failure') or now,
+                'last_failure': now,
+                'last_error': error[:500],
+            }
+        if health != before:
+            db.put_source_health(health)
+    except Exception as e:  # bookkeeping must never fail the run
+        print(f'source health not recorded: {e}')
+
+
 def lambda_handler(event, context):
     only_groups = set((event or {}).get('groups', []))
 
-    groups = [g for g in db.get_all_groups()
-              if g.get('active', True) and (g.get('scraper') or g.get('ical'))]
+    eligible = [g for g in db.get_all_groups()
+                if g.get('active', True) and (_is_scraped(g) or g.get('ical'))]
+    groups = eligible
     if only_groups:
         groups = [g for g in groups if g['id'] in only_groups]
 
@@ -297,6 +328,7 @@ def lambda_handler(event, context):
     all_fresh = set()
     total_writes = 0
     errors = []
+    failed = {}
     for group in groups:
         if context and context.get_remaining_time_in_millis() < 60_000:
             errors.append('time budget exhausted; remaining groups skipped')
@@ -304,18 +336,22 @@ def lambda_handler(event, context):
         try:
             events = _fetch_group_events(group)
             if events is None:
-                continue  # fetch failed with no cache — nothing to persist
+                # fetch failed with no cache — nothing to persist
+                failed[group['id']] = 'fetch failed and nothing is cached'
+                continue
             fresh, writes = _persist_group(group, events)
             all_fresh |= fresh
             total_writes += writes
             processed.add(group['id'])
         except Exception as e:
             errors.append(f"{group['id']}: {e}")
+            failed[group['id']] = str(e)
 
     pruned = 0
     if processed and not only_groups:
         pruned = _prune_stale_ical_events(processed, all_fresh)
 
+    _record_source_health(processed, failed, {g['id'] for g in eligible})
     _persist_jsonld_cache()
     # Keep /tmp tidy across warm invocations (caches re-seed from DynamoDB)
     shutil.rmtree(os.path.join(SITE_DIR, '_cache'), ignore_errors=True)

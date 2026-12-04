@@ -428,15 +428,89 @@ def delete_group(slug):
 
 
 def _group_item_to_dict(item):
-    """Convert a DynamoDB GROUP item to a dict."""
+    """Convert a DynamoDB GROUP item to a dict.
+
+    Copies every stored attribute except the table and index keys. Group
+    setters read this dict, change one field and put_group() the whole thing
+    back, so a field left out here is a field every setter erases. It used to
+    be a whitelist, which is how status_reason (and, briefly, scraper) got
+    dropped (next_dctech_events-k04).
+    """
     slug = item['PK'].split('#', 1)[1]
     group = {'id': slug, 'name': item.get('name', ''), 'active': item.get('active', True)}
-    for field in ['website', 'ical', 'scraper', 'fallback_url', 'categories',
-                  'suppress_urls', 'suppress_guid', 'scan_for_metadata',
-                  'url_override', 'skip_phrases', 'category_rules']:
-        if field in item:
-            group[field] = _to_plain(item[field])
+    for field, value in item.items():
+        if field in ('PK', 'SK') or field.startswith('GSI'):
+            continue
+        group[field] = _to_plain(value)
+    group['id'] = slug
     return group
+
+
+# Groups can take their events from an in-repo scraper instead of an iCal
+# feed. The scrapers ship only in the iCal aggregator Lambda, so their names
+# are listed here for the API and MCP Lambdas to validate against;
+# ical_aggregator/test_scrapers.py fails if this and scrapers.REGISTRY drift.
+SCRAPER_NAMES = ('afcea', 'aiga-dc', 'defensescoop', 'govexec-events')
+
+EVENTBRITE_ORGANIZER_RE = re.compile(r'^\d{4,20}$')
+
+GROUP_SOURCE_FIELDS = ('ical', 'scraper', 'eventbrite_group')
+
+
+def validate_group_source(ical=None, scraper=None, eventbrite_group=None):
+    """Check a group's event source and return it as {field: value}.
+
+    Exactly one of: an iCal feed URL, a registered scraper name, or an
+    Eventbrite organizer id (the digits at the end of
+    eventbrite.com/o/<name>-<id>; a full organizer URL is accepted too).
+    """
+    given = {k: v for k, v in (('ical', ical), ('scraper', scraper),
+                               ('eventbrite_group', eventbrite_group))
+             if v not in (None, '')}
+    if len(given) != 1:
+        raise ValueError('give exactly one event source: ical, scraper or eventbrite_group')
+    (field, value), = given.items()
+    value = str(value).strip()
+    if field == 'ical':
+        if not is_safe_url(value):
+            raise ValueError(f'not a usable feed URL: {value}')
+    elif field == 'scraper':
+        if value not in SCRAPER_NAMES:
+            raise ValueError(f'unknown scraper {value!r}; known: {", ".join(SCRAPER_NAMES)}')
+    else:
+        match = re.search(r'(\d{4,20})/?$', value)
+        if match and not EVENTBRITE_ORGANIZER_RE.match(value):
+            value = match.group(1)  # pasted an organizer page URL
+        if not EVENTBRITE_ORGANIZER_RE.match(value):
+            raise ValueError(f'not an Eventbrite organizer id: {value!r}')
+    return {field: value}
+
+
+def group_source(group):
+    """('ical'|'scraper'|'eventbrite_group', value) for a group, or (None, None)."""
+    for field in ('scraper', 'eventbrite_group', 'ical'):
+        if group.get(field):
+            return field, group[field]
+    return None, None
+
+
+# ─── Event-source health ───────────────────────────────────────────
+# The iCal aggregator records groups whose source keeps failing, so a broken
+# scraper is noticed instead of quietly serving its last good events forever.
+# One item, read and written once per run. Not under a prefix the site-build
+# trigger watches, so it never starts a rebuild.
+
+SOURCE_HEALTH_KEY = {'PK': 'SOURCEHEALTH#all', 'SK': 'STATE'}
+
+
+def get_source_health():
+    """{group_id: {failures, first_failure, last_failure, last_error}}."""
+    item = _get_table().get_item(Key=SOURCE_HEALTH_KEY).get('Item')
+    return _to_plain(item.get('groups', {})) if item else {}
+
+
+def put_source_health(groups):
+    _get_table().put_item(Item={**SOURCE_HEALTH_KEY, 'groups': _from_plain(groups)})
 
 
 # ─── EVENT operations ──────────────────────────────────────────────

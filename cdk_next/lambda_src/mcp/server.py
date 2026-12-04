@@ -81,14 +81,22 @@ def _get_or_404(fetch_fn, id_, label):
 
 @mcp.tool()
 def list_groups() -> list:
-    """List all meetup groups: slug, name, website, ical feed, categories,
-    active, skip_phrases, category_rules."""
+    """List all meetup groups: slug, name, website, event source, categories,
+    active, skip_phrases, category_rules.
+
+    `source` is where the aggregator gets the group's events: 'ical' (the
+    `ical` feed URL), 'scraper' (an in-repo scraper named by `scraper`) or
+    'eventbrite_group' (the Eventbrite organizer id in `eventbrite_group`).
+    """
     return [
         {
             'slug': g['id'],
             'name': g.get('name', ''),
             'website': g.get('website', ''),
+            'source': db.group_source(g)[0],
             'ical': g.get('ical', ''),
+            'scraper': g.get('scraper', ''),
+            'eventbrite_group': g.get('eventbrite_group', ''),
             'categories': g.get('categories', []),
             'active': g.get('active', True),
             'skip_phrases': g.get('skip_phrases', []),
@@ -121,12 +129,20 @@ def verify_ical_feed(url: str) -> dict:
 
 
 @mcp.tool()
-def add_group(name: str, website: str, ical: str, categories: list, active: bool = True) -> dict:
+def add_group(name: str, website: str, categories: list, ical: str | None = None,
+              active: bool = True, scraper: str | None = None,
+              eventbrite_group: str | None = None) -> dict:
     """
     Add a new meetup group. `categories` must be valid category slugs — see
     list_categories.
+
+    Give exactly one event source: `ical` (a feed URL), `scraper` (the name
+    of an in-repo scraper: afcea, aiga-dc, defensescoop,
+    govexec-events) or `eventbrite_group` (an Eventbrite organizer
+    id, or its eventbrite.com/o/... page URL).
     """
     _check_categories(categories)
+    source = db.validate_group_source(ical, scraper, eventbrite_group)
     slug = _slugify(name)
     if db.get_group(slug):
         raise ValueError(f'Group already exists: {slug}')
@@ -134,10 +150,33 @@ def add_group(name: str, website: str, ical: str, categories: list, active: bool
         'name': name,
         'active': active,
         'website': website,
-        'ical': ical,
+        **source,
         'categories': categories,
     })
-    return {'slug': slug}
+    return {'slug': slug, **source}
+
+
+@mcp.tool()
+def set_group_source(slug: str, ical: str | None = None, scraper: str | None = None,
+                     eventbrite_group: str | None = None) -> dict:
+    """
+    Change where a group's events come from. Give exactly one of `ical` (a
+    feed URL), `scraper` (an in-repo scraper name: afcea, aiga-dc,
+    defensescoop, govexec-events) or `eventbrite_group` (an
+    Eventbrite organizer id, or its eventbrite.com/o/... page URL). The other
+    two are cleared.
+
+    The iCal aggregator reads the new source on its next run (every 4 hours);
+    a scraper source is read at most twice a day. Events the old source
+    listed that the new one doesn't are pruned on that run.
+    """
+    group = _get_or_404(db.get_group, slug, 'group')
+    source = db.validate_group_source(ical, scraper, eventbrite_group)
+    data = {k: v for k, v in group.items()
+            if k != 'id' and k not in db.GROUP_SOURCE_FIELDS}
+    data.update(source)
+    db.put_group(slug, data)
+    return {'slug': slug, **source}
 
 
 @mcp.tool()

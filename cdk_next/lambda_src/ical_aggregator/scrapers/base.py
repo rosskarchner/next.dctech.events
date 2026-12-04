@@ -62,6 +62,10 @@ class BaseScraper(ABC):
     # The old pipeline dropped every scraped event outside DC/MD/VA.
     dmv_only: bool = True
 
+    def keep(self, event: "Event") -> bool:
+        """Whether a scraped event belongs on the site (the DMV filter)."""
+        return not self.dmv_only or is_dmv_event(event)
+
     @abstractmethod
     def scrape(self) -> List[Event]:
         """Return the source's events; raise ScraperError if it can't be read."""
@@ -94,11 +98,22 @@ _DMV_PATTERNS = [re.compile(p) for p in (
 )]
 
 
+# Virginia is mostly not the DC area. Cities that come up in scraped
+# listings (AFCEA's Hampton Roads chapter, mostly) and are clearly not.
+_FAR_VIRGINIA = re.compile(
+    r'\b(NORFOLK|VIRGINIA BEACH|CHESAPEAKE|HAMPTON|NEWPORT NEWS|PORTSMOUTH|SUFFOLK|'
+    r'WILLIAMSBURG|YORKTOWN|RICHMOND|CHARLOTTESVILLE|ROANOKE|BLACKSBURG|LYNCHBURG|'
+    r'HARRISONBURG|DAHLGREN)\b\s*,?\s*(VA|VIRGINIA)\b')
+
+
 def is_dmv_event(event: Event) -> bool:
-    """True if the event's location names DC, Maryland or Virginia."""
+    """True if the event's location names DC, Maryland or Virginia (but not
+    one of the far-off Virginia cities above)."""
     if not event.location:
         return False
     location = event.location.upper()
+    if _FAR_VIRGINIA.search(location):
+        return False
     return any(p.search(location) for p in _DMV_PATTERNS)
 
 
